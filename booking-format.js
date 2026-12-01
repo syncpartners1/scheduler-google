@@ -54,11 +54,11 @@ export function effectiveBookingFormat(meetingTypeId, locationMode, location, st
   if (mode === 'virtual') return { ok: true, locationMode: 'virtual', location: '' }
   if (mode !== 'in_person') {
     return { ok: false, code: 'ERR_FORMAT',
-             error: 'Diagnostic meetings are Google Meet or clinic (Fridays 09:00-12:00) only.' }
+             error: 'Intro and mapping meetings are Google Meet or clinic (Fridays 09:00-12:00) only.' }
   }
   if (!isDiagnosticClinicSlot(startISO, duration)) {
     return { ok: false, code: 'ERR_CLINIC_HOURS',
-             error: 'Clinic diagnostic meetings run Fridays 09:00-12:00 (Asia/Jerusalem) only.' }
+             error: 'Clinic intro and mapping meetings run Fridays 09:00-12:00 (Asia/Jerusalem) only.' }
   }
   return { ok: true, locationMode: 'in_person', location: CLINIC_ADDRESS }
 }
