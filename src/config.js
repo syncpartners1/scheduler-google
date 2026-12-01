@@ -65,8 +65,8 @@ export const MEETING_TYPES = [
     // Not listed in the public picker; reached only through ?type=diagnostic_60
     // (coach-opened link from the AICOACH leads screen).
     id:          'diagnostic_60',
-    label:       'Diagnostic meeting',
-    subtitle:    'Diagnostic meeting',
+    label:       'Intro and mapping meeting',
+    subtitle:    'Intro and mapping meeting',
     duration:    60,
     defaultMode: 'virtual',
     hidden:      true,

@@ -108,7 +108,7 @@ describe('BookingForm diagnostic subject and focus area', () => {
   it('fixes the subject as diagnostic and offers an optional focus area', () => {
     renderForm(diagnostic60, FRIDAY_10)
     // Subject rendered as a fixed value, not an editable textarea.
-    expect(screen.getByText('איבחון')).toBeTruthy()
+    expect(screen.getByText('היכרות ומיפוי')).toBeTruthy()
     expect(screen.queryByPlaceholderText('תיאור קצר של מה שתרצה לדון בו')).toBeNull()
     // Optional focus area with the coach-supplied example domains.
     expect(screen.getByText('התחומים בהם אתם מעוניינים להתמקד או מזהים כרגע חסמים ותקיעות')).toBeTruthy()
@@ -122,7 +122,7 @@ describe('BookingForm diagnostic subject and focus area', () => {
     fireEvent.click(screen.getByRole('button', { name: 'אישור הזמנה' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      subject: 'איבחון',
+      subject: 'היכרות ומיפוי',
       locationMode: 'virtual',
       meetingLocation: '',
     }))
@@ -134,7 +134,7 @@ describe('BookingForm diagnostic subject and focus area', () => {
     fillRequired()
     fireEvent.click(screen.getByRole('button', { name: 'אישור הזמנה' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ subject: 'איבחון - זוגיות' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ subject: 'היכרות ומיפוי - זוגיות' }))
   })
 
   it('still requires a free-text subject on public meeting types', async () => {

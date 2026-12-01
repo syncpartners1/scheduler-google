@@ -28,8 +28,8 @@ test('diagnostic meeting type is 60 minutes, hidden from the public picker, labe
   assert.match(block, /duration:\s+60/)
   assert.match(block, /hidden:\s+true/)
   const i18n = read('src/i18n.js')
-  assert.match(i18n, /mt_diagnostic_60_label:\s+'פגישת איבחון'/)
-  assert.match(i18n, /mt_diagnostic_60_label:\s+'Diagnostic meeting'/)
+  assert.match(i18n, /mt_diagnostic_60_label:\s+'פגישת היכרות ומיפוי'/)
+  assert.match(i18n, /mt_diagnostic_60_label:\s+'Intro and mapping meeting'/)
   const picker = read('src/components/TimeSlotPicker.jsx')
   // Dedicated diagnostic route locks the picker to the linked type; the
   // public branch still filters hidden types out.

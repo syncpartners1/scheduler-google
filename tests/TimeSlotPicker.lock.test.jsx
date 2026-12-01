@@ -34,9 +34,9 @@ describe('TimeSlotPicker meeting-type locking', () => {
     const { onMeetingTypeChange } = renderPicker(diagnostic60)
 
     // The diagnostic type is shown as a static chip…
-    expect(screen.getByText('פגישת איבחון')).toBeTruthy()
+    expect(screen.getByText('פגישת היכרות ומיפוי')).toBeTruthy()
     // …not as a clickable button, so the type cannot be switched.
-    expect(screen.queryByRole('button', { name: /פגישת איבחון/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /פגישת היכרות ומיפוי/ })).toBeNull()
     // No other meeting type is offered on the dedicated route.
     expect(screen.queryByText('הכרות')).toBeNull()
     expect(screen.queryByText('פגישה בתשלום')).toBeNull()
@@ -54,7 +54,7 @@ describe('TimeSlotPicker meeting-type locking', () => {
     expect(typeButtons).toHaveLength(publicTypes.length)
 
     // The hidden diagnostic type is not offered on a public link.
-    expect(screen.queryByText('פגישת איבחון')).toBeNull()
+    expect(screen.queryByText('פגישת היכרות ומיפוי')).toBeNull()
 
     // Switching to another public type still works.
     fireEvent.click(screen.getByRole('button', { name: /פגישה בתשלום/ }))
