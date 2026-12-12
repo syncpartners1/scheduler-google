@@ -13,6 +13,7 @@
  * SHA-256 hashes, so no email, phone or IP address is stored in clear text.
  */
 import crypto from 'node:crypto'
+import net from 'node:net'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -41,20 +42,61 @@ export function limitsFromEnv(env = process.env) {
   }
 }
 
-/** Client address for rate limiting.
- * header: name of a header set by a trusted proxy in front of the service
- * (for example cf-connecting-ip). When unset, the rightmost X-Forwarded-For
- * entry is used: Cloud Run's front end appends the connecting address there,
- * while entries to its left can be sent by the client itself.
+// Cloudflare's published edge ranges (cloudflare.com/ips). A request whose
+// connecting address is one of these came through the Cloudflare proxy, so
+// its CF-Connecting-IP header (set by Cloudflare) holds the real client.
+const CLOUDFLARE_RANGES = [
+  ['173.245.48.0', 20], ['103.21.244.0', 22], ['103.22.200.0', 22], ['103.31.4.0', 22],
+  ['141.101.64.0', 18], ['108.162.192.0', 18], ['190.93.240.0', 20], ['188.114.96.0', 20],
+  ['197.234.240.0', 22], ['198.41.128.0', 17], ['162.158.0.0', 15], ['104.16.0.0', 13],
+  ['104.24.0.0', 14], ['172.64.0.0', 13], ['131.0.72.0', 22],
+]
+const CLOUDFLARE_RANGES_V6 = [
+  ['2400:cb00::', 32], ['2606:4700::', 32], ['2803:f800::', 32], ['2405:b500::', 32],
+  ['2405:8100::', 32], ['2a06:98c0::', 29], ['2c0f:f248::', 32],
+]
+const cloudflare = new net.BlockList()
+for (const [a, p] of CLOUDFLARE_RANGES) cloudflare.addSubnet(a, p, 'ipv4')
+for (const [a, p] of CLOUDFLARE_RANGES_V6) cloudflare.addSubnet(a, p, 'ipv6')
+
+export function isCloudflareAddress(address) {
+  const type = net.isIP(address)
+  return type !== 0 && cloudflare.check(address, type === 6 ? 'ipv6' : 'ipv4')
+}
+
+/** Client address for rate limiting, or '' when it cannot be trusted.
+ *
+ * The connecting address is the rightmost X-Forwarded-For entry: Cloud Run's
+ * front end appends it there, while entries to its left can be sent by the
+ * client itself. Then:
+ * - header set (CLIENT_IP_HEADER): a trusted proxy's header is used as is.
+ * - the connecting address is a Cloudflare edge: CF-Connecting-IP is used.
+ *   Without that header the address is a shared proxy, so '' is returned and
+ *   the per-address limit is skipped (the other limits still apply).
+ * - otherwise the connecting address itself is the client.
  */
 export function clientAddress(req, header = '') {
+  const get = name => String(req.get?.(name) || '').trim()
   if (header) {
-    const value = String(req.get?.(header) || '').trim()
+    const value = get(header)
     if (value) return value
   }
-  const forwarded = String(req.get?.('x-forwarded-for') || '')
-    .split(',').map(s => s.trim()).filter(Boolean)
-  return forwarded.at(-1) || req.socket?.remoteAddress || 'unknown'
+  const forwarded = get('x-forwarded-for').split(',').map(s => s.trim()).filter(Boolean)
+  const connecting = forwarded.at(-1) || req.socket?.remoteAddress || ''
+  if (isCloudflareAddress(connecting)) {
+    const cf = get('cf-connecting-ip')
+    return net.isIP(cf) ? cf : ''
+  }
+  return connecting
+}
+
+/** Which source clientAddress used, for a one-line log (never the address). */
+export function clientAddressSource(req, header = '') {
+  const get = name => String(req.get?.(name) || '').trim()
+  if (header && get(header)) return 'configured-header'
+  const connecting = get('x-forwarded-for').split(',').map(s => s.trim()).filter(Boolean).at(-1) || ''
+  if (isCloudflareAddress(connecting)) return net.isIP(get('cf-connecting-ip')) ? 'cloudflare' : 'cloudflare-without-header'
+  return connecting ? 'forwarded-for' : 'socket'
 }
 
 export function isHoneypotFilled(body) {

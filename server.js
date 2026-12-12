@@ -27,7 +27,7 @@ import { db } from './storage.js'
 import { makeBookingOutbox } from './booking-outbox.js'
 import { makeGasFetch } from './gas-auth.js'
 import { normalizePhone } from './phone.js'
-import { makePublicBookingGuard, limitsFromEnv, clientAddress, isHoneypotFilled } from './public-booking-guard.js'
+import { makePublicBookingGuard, limitsFromEnv, clientAddress, clientAddressSource, isHoneypotFilled } from './public-booking-guard.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const app       = express()
@@ -46,6 +46,7 @@ const gasFetch = makeGasFetch(GAS_URL, GAS_SHARED_SECRET, fetch)
 
 const publicBookingGuard = makePublicBookingGuard({ db, limits: limitsFromEnv() })
 const CLIENT_IP_HEADER = (process.env.CLIENT_IP_HEADER || '').trim().toLowerCase()
+let loggedClientSource = false
 const bookingOutbox = makeBookingOutbox({db,fetch:gasFetch,gasUrl:GAS_URL,
   receiverUrl:process.env.AICOACH_URL || '',bridgeSecret:process.env.AICOACH_BRIDGE_SECRET || ''})
 
@@ -440,6 +441,10 @@ app.post('/api/public/book', async (req, res) => {
   // Abuse limits: every booking sends a calendar invite to the typed email.
   if (isHoneypotFilled(req.body)) {
     return res.status(400).json({ ok: false, error: 'Booking failed', code: 'ERR_REJECTED' })
+  }
+  if (!loggedClientSource) {
+    loggedClientSource = true
+    console.log(`[public-book] client address source: ${clientAddressSource(req, CLIENT_IP_HEADER)}`)
   }
   let limit
   try {

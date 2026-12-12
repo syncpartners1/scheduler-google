@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { makePublicBookingGuard, limitsFromEnv, clientAddress, isHoneypotFilled, DEFAULT_LIMITS } from './public-booking-guard.js'
+import { makePublicBookingGuard, limitsFromEnv, clientAddress, isHoneypotFilled, isCloudflareAddress, clientAddressSource, DEFAULT_LIMITS } from './public-booking-guard.js'
 
 function fakeDb() {
   const rows = new Map()
@@ -90,11 +90,44 @@ test('limits can be overridden by env, invalid values fall back to defaults', ()
   assert.equal(l.global[0].max, 60)
 })
 
-test('client address uses the rightmost X-Forwarded-For entry, or a configured header', () => {
+test('client address: rightmost X-Forwarded-For entry, or a configured header', () => {
   const req = h => ({ get: name => h[name.toLowerCase()] })
   assert.equal(clientAddress(req({ 'x-forwarded-for': '6.6.6.6, 203.0.113.7' })), '203.0.113.7')
-  assert.equal(clientAddress(req({ 'x-forwarded-for': '6.6.6.6, 1.1.1.1', 'cf-connecting-ip': '203.0.113.9' }), 'cf-connecting-ip'), '203.0.113.9')
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '6.6.6.6, 1.1.1.1', 'x-real-client': '203.0.113.9' }), 'x-real-client'), '203.0.113.9')
   assert.equal(clientAddress({ get: () => undefined, socket: { remoteAddress: '::1' } }), '::1')
+})
+
+test('client address behind Cloudflare uses CF-Connecting-IP, and a spoofed one is ignored', () => {
+  const req = h => ({ get: name => h[name.toLowerCase()] })
+  // Came through a Cloudflare edge: trust Cloudflare's header.
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '203.0.113.7, 172.70.1.2', 'cf-connecting-ip': '203.0.113.7' })), '203.0.113.7')
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '2606:4700:10::1', 'cf-connecting-ip': '2001:db8::5' })), '2001:db8::5')
+  // Direct request with a forged CF header: the header is ignored.
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '198.51.100.4', 'cf-connecting-ip': '10.0.0.1' })), '198.51.100.4')
+  // Cloudflare edge without a usable header: no per-address key (shared proxy).
+  assert.equal(clientAddress(req({ 'x-forwarded-for': '104.16.0.9' })), '')
+})
+
+test('client address source names the path, not the address', () => {
+  const req = h => ({ get: name => h[name.toLowerCase()] })
+  assert.equal(clientAddressSource(req({ 'x-forwarded-for': '172.70.1.2', 'cf-connecting-ip': '203.0.113.7' })), 'cloudflare')
+  assert.equal(clientAddressSource(req({ 'x-forwarded-for': '172.70.1.2' })), 'cloudflare-without-header')
+  assert.equal(clientAddressSource(req({ 'x-forwarded-for': '198.51.100.4' })), 'forwarded-for')
+})
+
+test('Cloudflare range check', () => {
+  assert.equal(isCloudflareAddress('172.64.1.1'), true)
+  assert.equal(isCloudflareAddress('162.159.200.1'), true)
+  assert.equal(isCloudflareAddress('8.8.8.8'), false)
+  assert.equal(isCloudflareAddress('not-an-ip'), false)
+})
+
+test('empty client address skips only the per-address limit', async () => {
+  const { db } = fakeDb()
+  const guard = makePublicBookingGuard({ db, clock: () => 10 * HOUR })
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await guard.check({ email: `n${i}@example.test`, phone: `+97253000000${i}`, client: '' })).ok, true)
+  }
 })
 
 test('honeypot is filled only by a non-empty website value', () => {
