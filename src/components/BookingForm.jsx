@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronLeft, Loader2, User, Mail, Phone, MessageSquare, Video, Globe2, MapPin, AlertCircle } from 'lucide-react'
 import { formatDateTimeInTz } from '../utils/timeSlots.js'
 import { OWNER_TZ } from '../config.js'
@@ -16,6 +16,8 @@ export default function BookingForm({ selectedSlot, meetingType, userTz, formDat
   const [errors,     setErrors]     = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [apiError,   setApiError]   = useState(null)
+  // Honeypot: hidden from people, often filled by form bots. The server rejects it.
+  const honeypotRef = useRef(null)
 
   const LOCATION_MODES = [
     { id: 'virtual',   label: t(lang, 'virtual'),   icon: Video,  desc: t(lang, 'fmt_virtual_desc')  },
@@ -72,6 +74,7 @@ export default function BookingForm({ selectedSlot, meetingType, userTz, formDat
     if (!validate()) return
     setSubmitting(true)
     setApiError(null)
+    const website = honeypotRef.current?.value || ''
     try {
       if (isDiagnostic) {
         // Subject is fixed on this route; the lead may add a free-text focus
@@ -80,9 +83,9 @@ export default function BookingForm({ selectedSlot, meetingType, userTz, formDat
         const focus = (form.focus || '').trim()
         await onSubmit({ ...form,
           subject: focus ? `${fixedSubject} - ${focus}` : fixedSubject,
-          locationMode: activeMode, meetingLocation: '' })
+          locationMode: activeMode, meetingLocation: '', website })
       } else {
-        await onSubmit(form)
+        await onSubmit({ ...form, website })
       }
     } catch (err) {
       setApiError(err.message || 'Something went wrong. Please try again.')
@@ -123,6 +126,9 @@ export default function BookingForm({ selectedSlot, meetingType, userTz, formDat
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: '1px', height: '1px', overflow: 'hidden' }}>
+          <label>Website<input ref={honeypotRef} type="text" name="cn_hp_field" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
+        </div>
         {/* Name */}
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">{t(lang, 'full_name')}</label>

@@ -100,7 +100,7 @@ export default function App() {
   }, [selectedDate, meetingType, fetchBusySlots])
 
   const handleBooking = useCallback(async (formData) => {
-    const { name, email, phone, subject, locationMode, meetingLocation } = formData
+    const { name, email, phone, subject, locationMode, meetingLocation, website } = formData
     // Preserve intent across transport retries/reload; changed booking details
     // get a new key. No attendee details are used as the storage key.
     const identity = JSON.stringify([name,email,phone,subject,selectedSlot.start,meetingType.id,locationMode,meetingLocation,userTz])
@@ -120,6 +120,7 @@ export default function App() {
       location:         meetingLocation || '',
       userTz,
       requestId,
+      website:          website || '',
     }
 
     const res  = await fetch('/api/public/book', {
