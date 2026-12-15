@@ -27,6 +27,7 @@ import { db } from './storage.js'
 import { makeBookingOutbox } from './booking-outbox.js'
 import { makeGasFetch } from './gas-auth.js'
 import { normalizePhone } from './phone.js'
+import { makePublicBookingGuard, limitsFromEnv, clientAddress, clientAddressSource, isHoneypotFilled } from './public-booking-guard.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const app       = express()
@@ -43,6 +44,9 @@ const GAS_SHARED_SECRET = (process.env.GAS_SHARED_SECRET || '').trim()
 
 const gasFetch = makeGasFetch(GAS_URL, GAS_SHARED_SECRET, fetch)
 
+const publicBookingGuard = makePublicBookingGuard({ db, limits: limitsFromEnv() })
+const CLIENT_IP_HEADER = (process.env.CLIENT_IP_HEADER || '').trim().toLowerCase()
+let loggedClientSource = false
 const bookingOutbox = makeBookingOutbox({db,fetch:gasFetch,gasUrl:GAS_URL,
   receiverUrl:process.env.AICOACH_URL || '',bridgeSecret:process.env.AICOACH_BRIDGE_SECRET || ''})
 
@@ -434,6 +438,26 @@ app.post('/api/public/book', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Outside client coaching hours', code: 'ERR_COACHING_HOURS' })
   }
   if (!GAS_URL) return res.status(503).json({ ok: false, error: 'GAS_URL not configured' })
+  // Abuse limits: every booking sends a calendar invite to the typed email.
+  if (isHoneypotFilled(req.body)) {
+    return res.status(400).json({ ok: false, error: 'Booking failed', code: 'ERR_REJECTED' })
+  }
+  if (!loggedClientSource) {
+    loggedClientSource = true
+    console.log(`[public-book] client address source: ${clientAddressSource(req, CLIENT_IP_HEADER)}`)
+  }
+  let limit
+  try {
+    limit = await publicBookingGuard.check({ email, phone, client: clientAddress(req, CLIENT_IP_HEADER) })
+  } catch (_) {
+    return res.status(503).json({ ok: false, error: 'Booking temporarily unavailable; no calendar request sent' })
+  }
+  if (!limit.ok) {
+    console.warn(`[public-book] limit reached (${limit.scope})`)
+    return res.status(429).json({ ok: false,
+      error: 'יותר מדי ניסיונות זימון. אפשר לנסות שוב מאוחר יותר. / Too many booking attempts. Please try again later.',
+      code: 'ERR_RATE_LIMIT' })
+  }
   let intent
   try {
     intent=await bookingOutbox.prepare({...req.body,requestId:req.body.requestId || crypto.randomUUID()})
