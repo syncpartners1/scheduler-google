@@ -1,8 +1,6 @@
 name: Deploy to GCP Cloud Run
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 env:
@@ -55,16 +53,16 @@ jobs:
           docker build \
             --build-arg VITE_GOOGLE_MAPS_API_KEY="${MAPS_KEY}" \
             --tag "${IMAGE}" \
-            --tag "${REGISTRY}/scheduler-google:latest" \
             .
           docker push "${IMAGE}"
-          docker push "${REGISTRY}/scheduler-google:latest"
           echo "IMAGE=${IMAGE}" >> "${GITHUB_ENV}"
 
       - name: Deploy to Cloud Run
         run: |
           gcloud run deploy "${SERVICE}" \
             --image="${IMAGE}" \
+            --no-traffic \
+            --tag=pr48 \
             --region="${REGION}" \
             --platform=managed \
             --allow-unauthenticated \
@@ -80,12 +78,18 @@ jobs:
             --project="${PROJECT_ID}" \
             --quiet
 
-      - name: Verify deployment
+      - name: Verify tagged revision without traffic
         run: |
-          URL="$(gcloud run services describe "${SERVICE}" \
-            --region="${REGION}" \
-            --project="${PROJECT_ID}" \
-            --format='value(status.url)')"
-          curl --fail --show-error --silent --retry 5 --retry-delay 5 \
-            "${URL}/api/health"
-          echo "Deployed ${URL}"
+          gcloud run services describe "${SERVICE}" --region="${REGION}" --project="${PROJECT_ID}" --format=json > /tmp/svc.json
+          python3 - <<'PY'
+          import json
+          svc = json.load(open('/tmp/svc.json'))
+          for t in svc['status']['traffic']:
+              print(t.get('revisionName'), t.get('percent', 0), t.get('tag', ''), t.get('url', ''))
+          tagged = [t for t in svc['status']['traffic'] if t.get('tag') == 'pr48']
+          assert tagged and not tagged[0].get('percent'), 'pr48 revision must have 0% traffic'
+          live = [t for t in svc['status']['traffic'] if t.get('percent')]
+          assert all(t.get('revisionName') != tagged[0]['revisionName'] for t in live), 'pr48 revision is serving traffic'
+          open('/tmp/tagurl', 'w').write(tagged[0]['url'])
+          PY
+          curl --fail --show-error --silent --retry 5 --retry-delay 5 "$(cat /tmp/tagurl)/api/health"
