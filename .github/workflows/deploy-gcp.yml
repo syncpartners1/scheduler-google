@@ -1,95 +1,31 @@
 name: Deploy to GCP Cloud Run
 
+# Temporary check-only version (PR 48 test, 15.12): no GCP credentials, no deploy.
 on:
   workflow_dispatch:
 
-env:
-  PROJECT_ID: change-navigator-abn
-  PROJECT_NUMBER: '972564781508'
-  REGION: me-west1
-  REGISTRY: me-west1-docker.pkg.dev/change-navigator-abn/change-navigator-docker
-  SERVICE: scheduler-google
-  DEPLOY_SA: main-app-sa@change-navigator-abn.iam.gserviceaccount.com
-  RUNTIME_SA: scheduler-sa@change-navigator-abn.iam.gserviceaccount.com
-
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  build-and-deploy:
+  check-pr48-revision:
     runs-on: ubuntu-latest
+    env:
+      TAG_URL: https://pr48---scheduler-google-ggszomasaa-zf.a.run.app
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-pool/providers/github-provider
-          service_account: ${{ env.DEPLOY_SA }}
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
-
-      - name: Load browser Maps key from Secret Manager
-        id: maps-key
-        shell: bash
+      - name: Health of the tagged revision
+        run: curl --fail --show-error --silent "$TAG_URL/api/health" | head -c 200; echo
+      - name: Booking form served by the revision contains the hidden field
         run: |
-          key="$(gcloud secrets versions access latest \
-            --secret=SCHEDULER_GOOGLE_MAPS_API_KEY \
-            --project="${PROJECT_ID}")"
-          echo "::add-mask::${key}"
-          printf 'value=%s\n' "${key}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build and push image
-        env:
-          MAPS_KEY: ${{ steps.maps-key.outputs.value }}
+          JS=$(curl -fs "$TAG_URL/" | grep -o '/assets/[^"]*\.js' | head -1)
+          test -n "$JS"
+          curl -fs "$TAG_URL$JS" | grep -q 'cn_hp_field'
+          echo "hidden field present in $JS"
+      - name: A form with the hidden field filled is refused before any calendar step
         run: |
-          IMAGE="${REGISTRY}/scheduler-google:${GITHUB_SHA::8}"
-          docker build \
-            --build-arg VITE_GOOGLE_MAPS_API_KEY="${MAPS_KEY}" \
-            --tag "${IMAGE}" \
-            .
-          docker push "${IMAGE}"
-          echo "IMAGE=${IMAGE}" >> "${GITHUB_ENV}"
-
-      - name: Deploy to Cloud Run
-        run: |
-          gcloud run deploy "${SERVICE}" \
-            --image="${IMAGE}" \
-            --no-traffic \
-            --tag=pr48 \
-            --region="${REGION}" \
-            --platform=managed \
-            --allow-unauthenticated \
-            --service-account="${RUNTIME_SA}" \
-            --memory=256Mi \
-            --cpu=1 \
-            --min-instances=0 \
-            --max-instances=5 \
-            --concurrency=80 \
-            --timeout=300 \
-            --set-secrets="API_KEY=SCHEDULER_GOOGLE_API_KEY:latest,GAS_URL=SCHEDULER_GOOGLE_GAS_URL:latest,TELEGRAM_BOT_TOKEN=SCHEDULER_GOOGLE_TELEGRAM_BOT_TOKEN:latest,TELEGRAM_WEBHOOK_PATH=SCHEDULER_GOOGLE_TELEGRAM_WEBHOOK_PATH:latest,TELEGRAM_WEBHOOK_SECRET=SCHEDULER_GOOGLE_TELEGRAM_WEBHOOK_SECRET:latest,BREVO_API_KEY=SCHEDULER_GOOGLE_BREVO_API_KEY:latest,AICOACH_BRIDGE_SECRET=SCHEDULER_GOOGLE_AICOACH_BRIDGE_SECRET:latest,ADMIN_TELEGRAM_ID=SCHEDULER_GOOGLE_ADMIN_TELEGRAM_ID:latest,CLICKUP_API_TOKEN=CLICKUP_API_KEY:latest,GAS_SHARED_SECRET=SCHEDULER_GOOGLE_GAS_SHARED_SECRET:latest" \
-            --set-env-vars="SERVER_URL=http://127.0.0.1:8080,WEBAUTHN_RP_ID=changenavigator.co.il,WEBAUTHN_ORIGIN=https://auth.changenavigator.co.il,AICOACH_URL=https://app.changenavigator.co.il,CLICKUP_LEAD_LIST_ID=${{ vars.CLICKUP_LEAD_LIST_ID }}" \
-            --project="${PROJECT_ID}" \
-            --quiet
-
-      - name: Verify tagged revision without traffic
-        run: |
-          gcloud run services describe "${SERVICE}" --region="${REGION}" --project="${PROJECT_ID}" --format=json > /tmp/svc.json
-          python3 - <<'PY'
-          import json
-          svc = json.load(open('/tmp/svc.json'))
-          for t in svc['status']['traffic']:
-              print(t.get('revisionName'), t.get('percent', 0), t.get('tag', ''), t.get('url', ''))
-          tagged = [t for t in svc['status']['traffic'] if t.get('tag') == 'pr48']
-          assert tagged and not tagged[0].get('percent'), 'pr48 revision must have 0% traffic'
-          live = [t for t in svc['status']['traffic'] if t.get('percent')]
-          assert all(t.get('revisionName') != tagged[0]['revisionName'] for t in live), 'pr48 revision is serving traffic'
-          open('/tmp/tagurl', 'w').write(tagged[0]['url'])
-          PY
-          curl --fail --show-error --silent --retry 5 --retry-delay 5 "$(cat /tmp/tagurl)/api/health"
+          BODY='{"name":"Honeypot check","email":"navigator.change@gmail.com","phone":"+972500000000","subject":"PR 48 bot check","startISO":"2026-12-21T16:00:00.000Z","duration":60,"userTz":"Asia/Jerusalem","locationMode":"virtual","website":"http://bot.example"}'
+          CODE=$(curl -s -o /tmp/resp.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$BODY" "$TAG_URL/api/public/book")
+          cat /tmp/resp.json; echo
+          echo "HTTP $CODE"
+          test "$CODE" = "400"
+          grep -q 'ERR_REJECTED' /tmp/resp.json
